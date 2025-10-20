@@ -1,0 +1,3 @@
+REPO mysql-leader-follower-proxysql
+LOAD mysql.yml stack.yml
+

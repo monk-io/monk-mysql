@@ -1,5 +1,5 @@
-# Monk Mysql
+# Monk MySQL
 
-- [Mysql with Monk](mysql/README.md)
-- [Mysql Master Slave Cluster with Monk](mysql-master-slave/README.md)
-- [Mysql Master Slave Cluster + Proxysql  with Monk](mysql-master-slave-proxysql/README.md)
+- [MySQL with Monk](mysql/README.md)
+- [MySQL Leader-Follower Cluster with Monk](mysql-leader-follower/README.md)
+- [MySQL Leader-Follower Cluster + ProxySQL with Monk](mysql-leader-follower-proxysql/README.md)

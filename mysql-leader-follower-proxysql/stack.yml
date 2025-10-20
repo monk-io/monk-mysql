@@ -4,9 +4,9 @@ namespace: monk-mysql-proxysql
 stack:
   defines: process-group
   runnable-list:
-    - monk-mysql-proxysql/master
-    - monk-mysql-proxysql/slave1
-    - monk-mysql-proxysql/slave2
+    - monk-mysql-proxysql/leader
+    - monk-mysql-proxysql/follower1
+    - monk-mysql-proxysql/follower2
     - monk-mysql-proxysql/configure
     - monk-mysql-proxysql/lb
   variables:
@@ -31,13 +31,13 @@ stack:
     mysql_database_name:
       type: string
       value: monk
-    mysql_master_database_port:
+    mysql_leader_database_port:
       type: int
       value: 3306
-    mysql_slave1_database_port:
+    mysql_follower1_database_port:
       type: int
       value: 3307
-    mysql_slave2_database_port:
+    mysql_follower2_database_port:
       type: int
       value: 3308
     mysql_database_password:
@@ -58,3 +58,4 @@ stack:
     proxysql_admin_password:
       type: string
       value: admin
+
