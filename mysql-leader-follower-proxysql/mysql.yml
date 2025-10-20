@@ -17,14 +17,14 @@ mysql-common:
     icon: https://labs.mysql.com/common/logos/mysql-logo.svg?v2
     private: true
   connections:
-    master:
-      runnable: monk-mysql-proxysql/master
+    leader:
+      runnable: monk-mysql-proxysql/leader
       service: mysql
-    slave1:
-      runnable: monk-mysql-proxysql/slave1
+    follower1:
+      runnable: monk-mysql-proxysql/follower1
       service: mysql
-    slave2:
-      runnable: monk-mysql-proxysql/slave2
+    follower2:
+      runnable: monk-mysql-proxysql/follower2
       service: mysql
   variables:
     image_tag:
@@ -46,18 +46,18 @@ mysql-common:
       env: MYSQL_ROOT_PASSWORD
       value: <- $mysql_database_root_password default("RhgDPXPEnAgJ5q5g")
       type: string
-    database_master_host:
-      env: MYSQL_MASTER_HOST
+    database_leader_host:
+      env: MYSQL_LEADER_HOST
       type: string
-      value: <- connection-hostname("master")
-    database_slave1_host:
-      env: MYSQL_SLAVE1_HOST
+      value: <- connection-hostname("leader")
+    database_follower1_host:
+      env: MYSQL_FOLLOWER1_HOST
       type: string
-      value: <- connection-hostname("slave1")
-    database_slave2_host:
-      env: MYSQL_SLAVE2_HOST
+      value: <- connection-hostname("follower1")
+    database_follower2_host:
+      env: MYSQL_FOLLOWER2_HOST
       type: string
-      value: <- connection-hostname("slave2")
+      value: <- connection-hostname("follower2")
   services:
     mysql:
       port: 3306
@@ -68,13 +68,13 @@ mysql-common:
       image: mysql
       image-tag: <- $image_tag default("8.0")
 
-master:
+leader:
   defines: runnable
   inherits: monk-mysql-proxysql/mysql-common
   containers:
     mysql:
       paths:
-        - <- `${monk-volume-path}/mysql/master:/var/lib/mysql`
+        - <- `${monk-volume-path}/mysql/leader:/var/lib/mysql`
   files:
     my-file:
       raw: true
@@ -82,7 +82,7 @@ master:
         [mysqld]
         server-id=1
         log-bin=mysql-bin
-        log-slave-updates=1
+        log-replica-updates=1
         datadir=/var/lib/mysql/
         innodb_flush_log_at_trx_commit = 2
         innodb_flush_method = O_DIRECT
@@ -90,16 +90,16 @@ master:
         skip-name-resolve
         default-authentication-plugin=mysql_native_password
       container: mysql
-      path: /etc/mysql/conf.d/master.cnf
+      path: /etc/mysql/conf.d/leader.cnf
       mode: 0644
 
-slave1:
+follower1:
   defines: runnable
   inherits: monk-mysql-proxysql/mysql-common
   containers:
     mysql:
       paths:
-        - <- `${monk-volume-path}/mysql/slave-1:/var/lib/mysql`
+        - <- `${monk-volume-path}/mysql/follower-1:/var/lib/mysql`
   files:
     my-file:
       raw: true
@@ -107,31 +107,31 @@ slave1:
         [mysqld]
         server-id=2
         log-bin=mysql-bin
-        log-slave-updates=1
+        log-replica-updates=1
         auto_increment_increment=2
         auto_increment_offset=2
         datadir=/var/lib/mysql
         read-only=1
-        slave-skip-errors = 1062
+        replica-skip-errors = 1062
         skip-host-cache
         skip-name-resolve
         default-authentication-plugin=mysql_native_password
       container: mysql
-      path: /etc/mysql/conf.d/slave1.cnf
+      path: /etc/mysql/conf.d/follower1.cnf
       mode: 0644
   depends:
     wait-for:
       runnables:
-        - monk-mysql-proxysql/master
+        - monk-mysql-proxysql/leader
       timeout: 60
 
-slave2:
+follower2:
   defines: runnable
   inherits: monk-mysql-proxysql/mysql-common
   containers:
     mysql:
       paths:
-        - <- `${monk-volume-path}/mysql/slave-2:/var/lib/mysql`
+        - <- `${monk-volume-path}/mysql/follower-2:/var/lib/mysql`
   files:
     my-file:
       raw: true
@@ -139,31 +139,31 @@ slave2:
         [mysqld]
         server-id=3
         log-bin=mysql-bin
-        log-slave-updates=1
+        log-replica-updates=1
         auto_increment_increment=2
         auto_increment_offset=2
         datadir=/var/lib/mysql
         read-only=1
-        slave-skip-errors = 1062
+        replica-skip-errors = 1062
         skip-host-cache
         skip-name-resolve
         default-authentication-plugin=mysql_native_password
       container: mysql
-      path: /etc/mysql/conf.d/slave2.cnf
+      path: /etc/mysql/conf.d/follower2.cnf
       mode: 0644
   depends:
     wait-for:
       runnables:
-        - monk-mysql-proxysql/master
-        - monk-mysql-proxysql/slave1
+        - monk-mysql-proxysql/leader
+        - monk-mysql-proxysql/follower1
       timeout: 60
 
 configure:
   defines: runnable
   inherits: monk-mysql-proxysql/mysql-common
   variables:
-    mysql_master_password:
-      env: MYSQL_MASTER_PASSWORD
+    mysql_leader_password:
+      env: MYSQL_LEADER_PASSWORD
       type: string
       value: <- $mysql_database_root_password default("RhgDPXPEnAgJ5q5g")
     mysql_repl_user:
@@ -192,66 +192,66 @@ configure:
       raw: true
       contents: |
         #!/bin/sh
-        while ! mysqladmin ping -u root -h $MYSQL_MASTER_HOST -p$MYSQL_ROOT_PASSWORD -h $MYSQL_MASTER_HOST --silent; do
+        while ! mysqladmin ping -u root -h $MYSQL_LEADER_HOST -p$MYSQL_ROOT_PASSWORD -h $MYSQL_LEADER_HOST --silent; do
           sleep 1
         done
-        mysql -u root -h $MYSQL_MASTER_HOST -p$MYSQL_ROOT_PASSWORD  -e "RESET MASTER;"
-        mysql -u root -h $MYSQL_MASTER_HOST -p$MYSQL_ROOT_PASSWORD  -e "FLUSH TABLES WITH READ LOCK;"
-        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_MASTER_HOST -e "UNLOCK TABLES;"
-        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_MASTER_HOST -e "ALTER USER 'root'@'%' IDENTIFIED WITH mysql_native_password BY '$MYSQL_ROOT_PASSWORD';"
-        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_MASTER_HOST -e "CREATE USER '$MYSQL_MONITOR_USER'@'%' IDENTIFIED BY '$MYSQL_MONITOR_PASSWORD';"
-        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_MASTER_HOST -e "FLUSH PRIVILEGES;"
-        mysqldump -uroot -h $MYSQL_MASTER_HOST  -p$MYSQL_ROOT_PASSWORD --all-databases --source-data --single-transaction --flush-logs --events --result-file=/tmp/master_dump.sql
-        mysql -h $MYSQL_SLAVE1_HOST -u root -p$MYSQL_ROOT_PASSWORD -e "STOP SLAVE;";
-        mysql -h $MYSQL_SLAVE1_HOST -u root -p$MYSQL_ROOT_PASSWORD < /tmp/master_dump.sql
-        mysql -h $MYSQL_SLAVE1_HOST -u root -p$MYSQL_ROOT_PASSWORD -e "FLUSH PRIVILEGES;";
-        mysql -h $MYSQL_SLAVE2_HOST -u root -p$MYSQL_ROOT_PASSWORD -e "STOP SLAVE;";
-        mysql -h $MYSQL_SLAVE2_HOST -u root -p$MYSQL_ROOT_PASSWORD < /tmp/master_dump.sql
-        mysql -h $MYSQL_SLAVE2_HOST -u root -p$MYSQL_ROOT_PASSWORD -e "FLUSH PRIVILEGES;";
-        log_file=`mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_MASTER_HOST -e "SHOW MASTER STATUS\G" | grep File: | awk '{print $2}'`
-        pos=`mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_MASTER_HOST -e "SHOW MASTER STATUS\G" | grep Position: | awk '{print $2}'`
-        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_SLAVE1_HOST -e "RESET SLAVE";
-        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_SLAVE1_HOST -e "CHANGE MASTER TO MASTER_HOST='$MYSQL_MASTER_HOST', MASTER_USER='root', MASTER_PASSWORD='$MYSQL_ROOT_PASSWORD', MASTER_LOG_FILE='${log_file}', MASTER_LOG_POS=${pos};"
-        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_SLAVE1_HOST -e "start slave"
-        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_SLAVE2_HOST -e "RESET SLAVE";
-        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_SLAVE2_HOST -e "CHANGE MASTER TO MASTER_HOST='$MYSQL_MASTER_HOST', MASTER_USER='root', MASTER_PASSWORD='$MYSQL_ROOT_PASSWORD', MASTER_LOG_FILE='${log_file}', MASTER_LOG_POS=${pos};"
-        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_SLAVE2_HOST -e "start slave"
+        mysql -u root -h $MYSQL_LEADER_HOST -p$MYSQL_ROOT_PASSWORD  -e "RESET MASTER;"
+        mysql -u root -h $MYSQL_LEADER_HOST -p$MYSQL_ROOT_PASSWORD  -e "FLUSH TABLES WITH READ LOCK;"
+        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_LEADER_HOST -e "UNLOCK TABLES;"
+        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_LEADER_HOST -e "ALTER USER 'root'@'%' IDENTIFIED WITH mysql_native_password BY '$MYSQL_ROOT_PASSWORD';"
+        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_LEADER_HOST -e "CREATE USER '$MYSQL_MONITOR_USER'@'%' IDENTIFIED BY '$MYSQL_MONITOR_PASSWORD';"
+        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_LEADER_HOST -e "FLUSH PRIVILEGES;"
+        mysqldump -uroot -h $MYSQL_LEADER_HOST  -p$MYSQL_ROOT_PASSWORD --all-databases --source-data --single-transaction --flush-logs --events --result-file=/tmp/leader_dump.sql
+        mysql -h $MYSQL_FOLLOWER1_HOST -u root -p$MYSQL_ROOT_PASSWORD -e "STOP REPLICA;";
+        mysql -h $MYSQL_FOLLOWER1_HOST -u root -p$MYSQL_ROOT_PASSWORD < /tmp/leader_dump.sql
+        mysql -h $MYSQL_FOLLOWER1_HOST -u root -p$MYSQL_ROOT_PASSWORD -e "FLUSH PRIVILEGES;";
+        mysql -h $MYSQL_FOLLOWER2_HOST -u root -p$MYSQL_ROOT_PASSWORD -e "STOP REPLICA;";
+        mysql -h $MYSQL_FOLLOWER2_HOST -u root -p$MYSQL_ROOT_PASSWORD < /tmp/leader_dump.sql
+        mysql -h $MYSQL_FOLLOWER2_HOST -u root -p$MYSQL_ROOT_PASSWORD -e "FLUSH PRIVILEGES;";
+        log_file=`mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_LEADER_HOST -e "SHOW MASTER STATUS\G" | grep File: | awk '{print $2}'`
+        pos=`mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_LEADER_HOST -e "SHOW MASTER STATUS\G" | grep Position: | awk '{print $2}'`
+        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_FOLLOWER1_HOST -e "RESET REPLICA";
+        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_FOLLOWER1_HOST -e "CHANGE REPLICATION SOURCE TO SOURCE_HOST='$MYSQL_LEADER_HOST', SOURCE_USER='root', SOURCE_PASSWORD='$MYSQL_ROOT_PASSWORD', SOURCE_LOG_FILE='${log_file}', SOURCE_LOG_POS=${pos};"
+        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_FOLLOWER1_HOST -e "start replica"
+        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_FOLLOWER2_HOST -e "RESET REPLICA";
+        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_FOLLOWER2_HOST -e "CHANGE REPLICATION SOURCE TO SOURCE_HOST='$MYSQL_LEADER_HOST', SOURCE_USER='root', SOURCE_PASSWORD='$MYSQL_ROOT_PASSWORD', SOURCE_LOG_FILE='${log_file}', SOURCE_LOG_POS=${pos};"
+        mysql -u root -p$MYSQL_ROOT_PASSWORD -h $MYSQL_FOLLOWER2_HOST -e "start replica"
       container: mysql
       path: /tmp/init.sh
       mode: 0755
   # depends:
   #   wait-for:
   #     runnables:
-  #       - monk-mysql-proxysql/master
-  #       - monk-mysql-proxysql/slave1
-  #       - monk-mysql-proxysql/slave2
+  #       - monk-mysql-proxysql/leader
+  #       - monk-mysql-proxysql/follower1
+  #       - monk-mysql-proxysql/follower2
   #     timeout: 60
 
 lb:
   defines: runnable
   connections:
-    master:
-      runnable: monk-mysql-proxysql/master
+    leader:
+      runnable: monk-mysql-proxysql/leader
       service: mysql
-    slave1:
-      runnable: monk-mysql-proxysql/slave1
+    follower1:
+      runnable: monk-mysql-proxysql/follower1
       service: mysql
-    slave2:
-      runnable: monk-mysql-proxysql/slave2
+    follower2:
+      runnable: monk-mysql-proxysql/follower2
       service: mysql
   variables:
-    mysql-master-host:
-      env: MYSQL_MASTER_HOST
+    mysql-leader-host:
+      env: MYSQL_LEADER_HOST
       type: string
-      value: <- connection-hostname("master")
-    mysql-slave1-host:
-      env: MYSQL_SLAVE1_HOST
+      value: <- connection-hostname("leader")
+    mysql-follower1-host:
+      env: MYSQL_FOLLOWER1_HOST
       type: string
-      value: <- connection-hostname("slave1")
-    database_slave2_host:
-      env: MYSQL_SLAVE2_HOST
+      value: <- connection-hostname("follower1")
+    database_follower2_host:
+      env: MYSQL_FOLLOWER2_HOST
       type: string
-      value: <- connection-hostname("slave2")
+      value: <- connection-hostname("follower2")
     mpassword:
       env: MYSQL_ROOT_PASSWORD
       type: string
@@ -315,9 +315,9 @@ lb:
         )
         mysql_servers =
         (
-          { address="{{ v "mysql-master-host"}}", port=3306, hostgroup=0, max_connections=1000, max_replication_lag = 5 },
-          { address="{{ v "mysql-slave1-host"}}", port=3306, hostgroup=1, max_connections=1000, max_replication_lag = 5 },
-          { address="{{ v "database_slave2_host"}}", port=3306, hostgroup=1, max_connections=1000, max_replication_lag = 5 }
+          { address="{{ v "mysql-leader-host"}}", port=3306, hostgroup=0, max_connections=1000, max_replication_lag = 5 },
+          { address="{{ v "mysql-follower1-host"}}", port=3306, hostgroup=1, max_connections=1000, max_replication_lag = 5 },
+          { address="{{ v "database_follower2_host"}}", port=3306, hostgroup=1, max_connections=1000, max_replication_lag = 5 }
         )
         mysql_users =
         (
@@ -369,8 +369,9 @@ lb:
   # depends:
   #   wait-for:
   #     runnables:
-  #       - monk-mysql-proxysql/master
-  #       - monk-mysql-proxysql/slave1
-  #       - monk-mysql-proxysql/slave2
+  #       - monk-mysql-proxysql/leader
+  #       - monk-mysql-proxysql/follower1
+  #       - monk-mysql-proxysql/follower2
   #       - monk-mysql-proxysql/configure
   #     timeout: 60
+
